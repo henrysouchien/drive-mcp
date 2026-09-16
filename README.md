@@ -41,9 +41,8 @@ that can be reversed return a `restore_token` for `gdrive_undo`.
 ```bash
 git clone https://github.com/<your-user>/drive-mcp.git
 cd drive-mcp
-python3 -m venv venv
-source venv/bin/activate
-pip install -e .
+"$(uv python find --system --managed-python 3.13.15)" -m venv --copies venv
+venv/bin/python -m pip install -e .
 ```
 
 ### Authentication
@@ -51,9 +50,8 @@ pip install -e .
 - OneDrive credentials: defaults in `src/onedrive.py` use a public device-flow app registration.
 - Bootstrap auth once:
 ```bash
-source venv/bin/activate
-python -c "from src import google_drive; google_drive.authenticate()"
-python -c "from src import onedrive; onedrive.authenticate()"
+venv/bin/python -c "from src import google_drive; google_drive.authenticate()"
+venv/bin/python -c "from src import onedrive; onedrive.authenticate()"
 ```
 
 ### Claude Code Configuration
@@ -74,9 +72,8 @@ Add to `~/.claude.json`:
 ## Development
 
 ```bash
-source venv/bin/activate
-python -c "from src.server import mcp; print([t.name for t in mcp._tool_manager._tools.values()])"
-python run_server.py
+venv/bin/python -c "from src.server import mcp; print([t.name for t in mcp._tool_manager._tools.values()])"
+venv/bin/python run_server.py
 ```
 
 ## License
