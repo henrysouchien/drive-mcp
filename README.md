@@ -6,6 +6,7 @@ MCP server for Google Drive and OneDrive operations.
 
 | Tool | Description |
 |------|-------------|
+| `gdrive_list_accounts` | List the Google accounts the server can act on |
 | `gdrive_list_folder` | List files in a Google Drive folder by name or `folder_id` |
 | `gdrive_list_folder_recursive` | Recursively list files in a folder and subfolders |
 | `gdrive_list_shared_drives` | List Shared Drives visible to the account |
@@ -30,6 +31,9 @@ Most mutating Google Drive tools accept optional `file_id` / `folder_id` argumen
 (preferred when known) and support `dry_run=True` previews. Successful mutations
 that can be reversed return a `restore_token` for `gdrive_undo`.
 
+Every `gdrive_*` tool takes an optional `account` email. Omit it for the default
+account; `gdrive_list_accounts` names the configured ones.
+
 ## Setup
 
 ### Prerequisites
@@ -52,6 +56,12 @@ venv/bin/python -m pip install -e .
 ```bash
 venv/bin/python -c "from src import google_drive; google_drive.authenticate()"
 venv/bin/python -c "from src import onedrive; onedrive.authenticate()"
+```
+- Additional Google accounts: create `accounts/<email>/`, optionally add that
+  account's own OAuth client as `accounts/<email>/credentials.json` (otherwise
+  `drive_credentials.json` is used), then bootstrap it:
+```bash
+venv/bin/python -c "from src import google_drive; google_drive.authenticate('you@example.com')"
 ```
 
 ### Claude Code Configuration

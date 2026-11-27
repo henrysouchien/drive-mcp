@@ -6,6 +6,8 @@ import sys
 import types
 from unittest.mock import Mock, patch
 
+import pytest
+
 
 def _server_module():
     if "pptx" not in sys.modules and importlib.util.find_spec("pptx") is None:
@@ -565,3 +567,41 @@ def test_gdrive_list_shared_drives_formats_ids():
 
     assert "Team Drive" in result
     assert "ID: drive-1" in result
+
+
+def test_account_email_resolves_to_its_directory_or_the_default(tmp_path):
+    server = _server_module()
+    (tmp_path / "Second@Example.com").mkdir()
+
+    with (
+        patch.object(server.google_drive, "ACCOUNTS_DIR", tmp_path),
+        patch.object(server.google_drive, "_default_email", "main@example.com"),
+    ):
+        resolve = server.google_drive._resolve_account
+        assert resolve(None) is None
+        assert resolve("MAIN@example.com") is None
+        assert resolve("second@example.com") == "Second@Example.com"
+        with pytest.raises(ValueError, match="main@example.com, Second@Example.com"):
+            resolve("../token")
+
+
+def test_gdrive_undo_acts_on_the_account_that_made_the_change():
+    server = _server_module()
+    service = Mock()
+    file_info = {"id": "file-1", "name": "Old Notes", "mimeType": "text/plain"}
+    trashed = {"id": "file-1", "name": "Old Notes", "trashed": True}
+
+    with (
+        patch.object(
+            server.google_drive, "authenticate", return_value=service
+        ) as authenticate,
+        patch.object(server.google_drive, "resolve_file", return_value=file_info),
+        patch.object(server.google_drive, "trash_file", return_value=trashed),
+        patch.object(server.google_drive, "untrash_file", return_value=trashed),
+    ):
+        result = server.gdrive_trash(file_id="file-1", account="second@example.com")
+        authenticate.reset_mock()
+        undo = server.gdrive_undo(result["restore_token"])
+
+    assert undo["status"] == "ok"
+    authenticate.assert_called_once_with("second@example.com")

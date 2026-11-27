@@ -44,8 +44,13 @@ CREDENTIALS_FILE = Path(
     os.environ.get("GOOGLE_CREDENTIALS_FILE") or BASE_DIR / 'drive_credentials.json'
 )
 TOKEN_FILE = Path(os.environ.get("GOOGLE_TOKEN_FILE") or BASE_DIR / 'token.pickle')
+# Additional accounts: <ACCOUNTS_DIR>/<email>/token.pickle, plus an optional
+# credentials.json when that account uses its own OAuth client.
+ACCOUNTS_DIR = Path(os.environ.get("GOOGLE_ACCOUNTS_DIR") or BASE_DIR / 'accounts')
 
-_cached_creds = None
+# Keyed by account directory name; None is the default account.
+_cached_creds: dict = {}
+_default_email: str | None = None
 
 
 def _get_missing_scopes(creds) -> list[str]:
@@ -58,21 +63,66 @@ def _get_missing_scopes(creds) -> list[str]:
     return [scope for scope in SCOPES if scope not in granted]
 
 
-def _get_credentials():
-    """Load, refresh, or create OAuth credentials with required scopes."""
-    global _cached_creds
+def _extra_accounts() -> list[str]:
+    """Emails of the additional accounts configured under ACCOUNTS_DIR."""
+    if not ACCOUNTS_DIR.is_dir():
+        return []
+    return sorted(p.name for p in ACCOUNTS_DIR.iterdir() if p.is_dir())
 
-    creds = _cached_creds
-    if creds is None and TOKEN_FILE.exists():
-        with open(TOKEN_FILE, 'rb') as token:
+
+def _default_account_email() -> str:
+    global _default_email
+    if _default_email is None:
+        about = authenticate().about().get(fields='user(emailAddress)').execute()
+        _default_email = about['user']['emailAddress']
+    return _default_email
+
+
+def list_accounts() -> list[dict]:
+    """List configured accounts; the default one is used when none is named."""
+    accounts = [{'account': _default_account_email(), 'default': True}]
+    accounts += [{'account': name, 'default': False} for name in _extra_accounts()]
+    return accounts
+
+
+def _resolve_account(account: str | None) -> str | None:
+    """Map an account email to its ACCOUNTS_DIR entry; None is the default account."""
+    if not account:
+        return None
+    wanted = account.strip().lower()
+    for name in _extra_accounts():
+        if name.lower() == wanted:
+            return name
+    if wanted == _default_account_email().lower():
+        return None
+    known = ', '.join(entry['account'] for entry in list_accounts())
+    raise ValueError(
+        f"Unknown Google account '{account}'. Configured accounts: {known}"
+    )
+
+
+def _get_credentials(account: str | None = None):
+    """Load, refresh, or create OAuth credentials for a resolved account."""
+    if account is None:
+        credentials_file, token_file = CREDENTIALS_FILE, TOKEN_FILE
+    else:
+        account_dir = ACCOUNTS_DIR / account
+        token_file = account_dir / 'token.pickle'
+        credentials_file = account_dir / 'credentials.json'
+        if not credentials_file.exists():
+            credentials_file = CREDENTIALS_FILE
+
+    creds = _cached_creds.get(account)
+    if creds is None and token_file.exists():
+        with open(token_file, 'rb') as token:
             creds = pickle.load(token)
 
     missing_scopes = _get_missing_scopes(creds) if creds else []
     if missing_scopes:
         creds = None
-        _cached_creds = None
-        if TOKEN_FILE.exists():
-            TOKEN_FILE.unlink()
+        _cached_creds.pop(account, None)
+        if token_file.exists():
+            token_file.unlink()
 
     should_save_token = False
     if not creds or not creds.valid:
@@ -80,27 +130,27 @@ def _get_credentials():
             creds.refresh(Request())
             should_save_token = True
         else:
-            if not CREDENTIALS_FILE.exists():
+            if not credentials_file.exists():
                 raise FileNotFoundError(
-                    f"Credentials file not found at {CREDENTIALS_FILE}. "
+                    f"Credentials file not found at {credentials_file}. "
                     "Please copy your drive_credentials.json to the drive-mcp folder."
                 )
             flow = InstalledAppFlow.from_client_secrets_file(
-                str(CREDENTIALS_FILE), SCOPES)
+                str(credentials_file), SCOPES)
             creds = flow.run_local_server(port=0)
             should_save_token = True
 
     if should_save_token:
-        with open(TOKEN_FILE, 'wb') as token:
+        with open(token_file, 'wb') as token:
             pickle.dump(creds, token)
 
-    _cached_creds = creds
+    _cached_creds[account] = creds
     return creds
 
 
-def authenticate():
-    """Authenticate with Google Drive API and return service object."""
-    creds = _get_credentials()
+def authenticate(account: str | None = None):
+    """Return a Drive service for an account email (default account when omitted)."""
+    creds = _get_credentials(_resolve_account(account))
     return build('drive', 'v3', credentials=creds)
 
 

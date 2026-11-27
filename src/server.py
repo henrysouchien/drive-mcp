@@ -14,7 +14,13 @@ from . import google_drive
 from . import onedrive
 
 # Create the MCP server
-mcp = FastMCP("drive-mcp")
+mcp = FastMCP(
+    "drive-mcp",
+    instructions=(
+        "gdrive_* tools act on the default Google account unless `account` "
+        "(an email from gdrive_list_accounts) is given."
+    ),
+)
 
 
 @dataclass
@@ -156,9 +162,27 @@ def _format_file_lines(files: list[dict[str, Any]], *, use_path: bool = False) -
 # =============================================================================
 
 @mcp.tool()
+def gdrive_list_accounts() -> dict:
+    """
+    List the Google accounts this server can act on.
+
+    Every gdrive_* tool takes an optional `account` email; the account marked
+    default is used when it is omitted.
+
+    Sibling tools: gdrive_list_folder and gdrive_list_shared_drives list the
+    contents of one account's Drive.
+    """
+    try:
+        return {"status": "ok", "accounts": google_drive.list_accounts()}
+    except Exception as e:
+        return _exception_envelope(e)
+
+
+@mcp.tool()
 def gdrive_list_folder(
     folder_name: str | None = None,
     folder_id: str | None = None,
+    account: str | None = None,
 ) -> str | dict:
     """
     List files in a Google Drive folder by name or folder_id.
@@ -166,6 +190,7 @@ def gdrive_list_folder(
     Args:
         folder_name: Name of the folder to list (e.g., "Stock Investor Accelerator")
         folder_id: Optional stable folder ID from gdrive_search (preferred when known)
+        account: Google account email (see gdrive_list_accounts); default account when omitted
 
     Discovery: use gdrive_search first when the exact folder_name/folder_id is unknown.
 
@@ -173,7 +198,7 @@ def gdrive_list_folder(
     gdrive_read_file to read a discovered file.
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         folder, error = _resolve_folder_or_error(
             service,
             folder_name=folder_name,
@@ -196,6 +221,7 @@ def gdrive_list_folder(
 def gdrive_list_folder_recursive(
     folder_name: str | None = None,
     folder_id: str | None = None,
+    account: str | None = None,
 ) -> str | dict:
     """
     Recursively list all files in a Google Drive folder and its subfolders.
@@ -203,6 +229,7 @@ def gdrive_list_folder_recursive(
     Args:
         folder_name: Name of the folder to list (e.g., "Stock Investor Accelerator")
         folder_id: Optional stable folder ID from gdrive_search (preferred when known)
+        account: Google account email (see gdrive_list_accounts); default account when omitted
 
     Discovery: use gdrive_search first when the exact folder_name/folder_id is unknown.
 
@@ -210,7 +237,7 @@ def gdrive_list_folder_recursive(
     gdrive_read_file to read a discovered file.
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         folder, error = _resolve_folder_or_error(
             service,
             folder_name=folder_name,
@@ -233,16 +260,21 @@ def gdrive_list_folder_recursive(
 
 
 @mcp.tool()
-def gdrive_search(query: str, max_results: int = 20) -> str | dict:
+def gdrive_search(
+    query: str,
+    max_results: int = 20,
+    account: str | None = None,
+) -> str | dict:
     """
     Search for files in Google Drive by name (includes Shared Drives).
 
     Args:
         query: Search term to find in file names
         max_results: Maximum number of results to return (default: 20)
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         files = google_drive.search_files(service, query, max_results)
 
         if not files:
@@ -257,15 +289,22 @@ def gdrive_search(query: str, max_results: int = 20) -> str | dict:
 
 
 @mcp.tool()
-def gdrive_list_shared_drives(max_results: int = 20) -> str | dict:
+def gdrive_list_shared_drives(
+    max_results: int = 20,
+    account: str | None = None,
+) -> str | dict:
     """
     List Shared Drives visible to the authenticated Google account.
+
+    Args:
+        max_results: Maximum number of Shared Drives to return (default: 20)
+        account: Google account email (see gdrive_list_accounts); default account when omitted
 
     Sibling tools: use gdrive_search / gdrive_list_folder with folder_id values
     discovered inside a Shared Drive.
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         drives = google_drive.list_shared_drives(service, max_results)
         if not drives:
             return "No Shared Drives found."
@@ -284,6 +323,7 @@ def gdrive_read_file(
     file_name: str | None = None,
     max_chars: int = 100000,
     file_id: str | None = None,
+    account: str | None = None,
 ) -> str | dict:
     """
     Read the contents of a file from Google Drive.
@@ -298,12 +338,13 @@ def gdrive_read_file(
         file_name: Name of the file to read (e.g., "My Document" or "report.pdf")
         max_chars: Maximum characters to return (default: 100000)
         file_id: Optional stable file ID from gdrive_search (preferred when known)
+        account: Google account email (see gdrive_list_accounts); default account when omitted
 
     Discovery: use gdrive_search, gdrive_list_folder, or
     gdrive_list_folder_recursive first to find the exact file_name or file_id.
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         file_info, error = _resolve_file_or_error(
             service,
             file_name=file_name,
@@ -327,6 +368,7 @@ def gdrive_download_file(
     file_name: str | None = None,
     file_id: str | None = None,
     dry_run: bool = False,
+    account: str | None = None,
 ) -> str | dict:
     """
     Download a Google Drive file to a local filesystem path.
@@ -345,9 +387,10 @@ def gdrive_download_file(
         file_name: Name of the file to download
         file_id: Optional stable file ID (preferred when known)
         dry_run: Preview the download without writing bytes
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         file_info, error = _resolve_file_or_error(
             service,
             file_name=file_name,
@@ -389,6 +432,7 @@ def gdrive_rename(
     new_name: str | None = None,
     dry_run: bool = False,
     file_id: str | None = None,
+    account: str | None = None,
 ) -> str | dict:
     """
     Rename a file in Google Drive.
@@ -406,6 +450,7 @@ def gdrive_rename(
         new_name: New name for the file
         dry_run: Preview the rename without committing it
         file_id: Optional stable file ID (preferred when known)
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
         if not new_name:
@@ -415,7 +460,7 @@ def gdrive_rename(
                 names_correction={"new_name": "Provide the destination file name."},
                 suggested_tool_calls=[],
             ).to_envelope()
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         file_info, error = _resolve_file_or_error(
             service,
             file_name=file_name,
@@ -440,6 +485,7 @@ def gdrive_rename(
                 "file_id": file_info["id"],
                 "restore_name": current_name,
                 "current_name": result["name"],
+                "account": account,
             }
         )
         return {
@@ -461,6 +507,7 @@ def gdrive_move(
     dry_run: bool = False,
     file_id: str | None = None,
     destination_folder_id: str | None = None,
+    account: str | None = None,
 ) -> str | dict:
     """
     Move a file to a different folder in Google Drive.
@@ -479,9 +526,10 @@ def gdrive_move(
         dry_run: Preview the move without committing it
         file_id: Optional stable file ID (preferred when known)
         destination_folder_id: Optional stable destination folder ID
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         file_info, error = _resolve_file_or_error(
             service,
             file_name=file_name,
@@ -518,6 +566,7 @@ def gdrive_move(
                 "destination_parent_id": folder["id"],
                 "destination_folder": folder["name"],
                 "file_name": result["name"],
+                "account": account,
             }
         )
         return {
@@ -540,6 +589,7 @@ def gdrive_create_folder(
     parent_folder_id: str | None = None,
     exist_ok: bool = False,
     dry_run: bool = False,
+    account: str | None = None,
 ) -> str | dict:
     """
     Create a folder in Google Drive.
@@ -561,9 +611,10 @@ def gdrive_create_folder(
         parent_folder_id: Optional stable parent folder ID
         exist_ok: If a matching folder already exists under the parent, return it
         dry_run: Preview the create without committing it
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         parent, parent_error = _resolve_folder_or_error(
             service,
             folder_name=parent_folder,
@@ -629,6 +680,7 @@ def gdrive_create_folder(
                 "file_id": result["id"],
                 "folder_name": result["name"],
                 "parent_folder": parent_label,
+                "account": account,
             }
         )
         return {
@@ -656,6 +708,7 @@ def gdrive_write_file(
     file_id: str | None = None,
     overwrite: bool = False,
     dry_run: bool = False,
+    account: str | None = None,
 ) -> str | dict:
     """
     Create or overwrite a text/binary-capable file in Google Drive.
@@ -681,9 +734,10 @@ def gdrive_write_file(
         file_id: Optional existing file ID to overwrite
         overwrite: If True, overwrite an existing same-named file under the parent
         dry_run: Preview the write without committing it
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         parent, parent_error = _resolve_folder_or_error(
             service,
             folder_name=parent_folder,
@@ -746,6 +800,7 @@ def gdrive_write_file(
                     "operation": "gdrive_write_file",
                     "file_id": result["id"],
                     "file_name": result["name"],
+                    "account": account,
                 }
             )
             response["undo_tool"] = "gdrive_undo"
@@ -761,6 +816,7 @@ def gdrive_create_doc(
     parent_folder: str | None = None,
     parent_folder_id: str | None = None,
     dry_run: bool = False,
+    account: str | None = None,
 ) -> str | dict:
     """
     Create a Google Doc in Drive, optionally seeded with plain-text content.
@@ -781,9 +837,10 @@ def gdrive_create_doc(
         parent_folder: Optional parent folder name (defaults to My Drive root)
         parent_folder_id: Optional stable parent folder ID
         dry_run: Preview the create without committing it
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         parent, parent_error = _resolve_folder_or_error(
             service,
             folder_name=parent_folder,
@@ -814,6 +871,7 @@ def gdrive_create_doc(
                 "operation": "gdrive_create_doc",
                 "file_id": result["id"],
                 "title": result["name"],
+                "account": account,
             }
         )
         return {
@@ -840,6 +898,7 @@ def gdrive_copy(
     destination_folder_id: str | None = None,
     file_id: str | None = None,
     dry_run: bool = False,
+    account: str | None = None,
 ) -> str | dict:
     """
     Copy a Google Drive file, optionally renaming and/or placing under a new folder.
@@ -859,9 +918,10 @@ def gdrive_copy(
         destination_folder_id: Optional stable destination folder ID
         file_id: Optional stable file ID (preferred when known)
         dry_run: Preview the copy without committing it
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         file_info, error = _resolve_file_or_error(
             service,
             file_name=file_name,
@@ -903,6 +963,7 @@ def gdrive_copy(
                 "file_id": result["id"],
                 "source_file_id": file_info["id"],
                 "file_name": result["name"],
+                "account": account,
             }
         )
         return {
@@ -924,6 +985,7 @@ def gdrive_trash(
     file_name: str | None = None,
     file_id: str | None = None,
     dry_run: bool = False,
+    account: str | None = None,
 ) -> str | dict:
     """
     Move a Google Drive file or folder to trash.
@@ -940,9 +1002,10 @@ def gdrive_trash(
         file_name: Name of the file/folder to trash
         file_id: Optional stable file ID (preferred when known)
         dry_run: Preview the trash without committing it
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         file_info, error = _resolve_file_or_error(
             service,
             file_name=file_name,
@@ -965,6 +1028,7 @@ def gdrive_trash(
                 "operation": "gdrive_trash",
                 "file_id": result["id"],
                 "file_name": result["name"],
+                "account": account,
             }
         )
         return {
@@ -988,6 +1052,7 @@ def gdrive_share(
     file_id: str | None = None,
     send_notification: bool = False,
     dry_run: bool = False,
+    account: str | None = None,
 ) -> str | dict:
     """
     Share a Google Drive file/folder with a user email.
@@ -1008,9 +1073,10 @@ def gdrive_share(
         file_id: Optional stable file ID (preferred when known)
         send_notification: Whether Google should email the collaborator
         dry_run: Preview the share without committing it
+        account: Google account email (see gdrive_list_accounts); default account when omitted
     """
     try:
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(account)
         file_info, error = _resolve_file_or_error(
             service,
             file_name=file_name,
@@ -1043,6 +1109,7 @@ def gdrive_share(
                 "permission_id": permission["id"],
                 "email": email,
                 "role": role,
+                "account": account,
             }
         )
         return {
@@ -1073,7 +1140,7 @@ def gdrive_undo(restore_token: str) -> dict:
     """
     try:
         payload = _parse_restore_token(restore_token)
-        service = google_drive.authenticate()
+        service = google_drive.authenticate(payload.get("account"))
         operation = payload.get("operation")
 
         if operation == "gdrive_rename":

@@ -1,6 +1,7 @@
 # Credentials & tokens
 drive_credentials.json
 token.pickle
+accounts/
 onedrive_token_cache.json
 onedrive_auth_flow.json
 
