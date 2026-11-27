@@ -15,6 +15,7 @@ MCP server for Google Drive and OneDrive operations.
 | `gdrive_download_file` | Download a Drive file (or export Docs/Sheets/Slides) to a local path |
 | `gdrive_write_file` | Create/overwrite a text file in Google Drive |
 | `gdrive_create_doc` | Create a Google Doc (optionally seeded with text) |
+| `gdrive_append_doc` | Append plain text to an existing Google Doc |
 | `gdrive_create_folder` | Create a Google Drive folder (optional parent, dry-run, undo) |
 | `gdrive_rename` | Rename a Google Drive file |
 | `gdrive_move` | Move a Google Drive file to another folder |

@@ -891,6 +891,70 @@ def gdrive_create_doc(
 
 
 @mcp.tool()
+def gdrive_append_doc(
+    text: str,
+    file_name: str | None = None,
+    file_id: str | None = None,
+    dry_run: bool = False,
+    account: str | None = None,
+) -> str | dict:
+    """
+    Append plain text to the end of an existing Google Doc.
+
+    Discovery: run `gdrive_search` or `gdrive_list_folder` first to obtain
+    `file_name` / `file_id` values.
+
+    Use this for: adding text to a Google Doc without touching what is there.
+    Not for: creating a new Doc — see `gdrive_create_doc`.
+    Not for: plain .md/.txt files — see `gdrive_write_file`.
+
+    Use dry_run=True to preview the change without committing. Appends are not
+    undoable via restore_token.
+
+    Args:
+        text: Text to append; start it with a newline to begin a new paragraph
+        file_name: Name of the Google Doc
+        file_id: Optional stable file ID (preferred when known)
+        dry_run: Preview the append without committing it
+        account: Google account email (see gdrive_list_accounts); default account when omitted
+    """
+    try:
+        service = google_drive.authenticate(account)
+        file_info, error = _resolve_file_or_error(
+            service,
+            file_name=file_name,
+            file_id=file_id,
+        )
+        if error:
+            return error
+        if file_info["mimeType"] != google_drive.GOOGLE_DOC_MIME:
+            return ToolError(
+                error_class="NotAGoogleDoc",
+                message=f"'{file_info['name']}' is not a Google Doc ({file_info['mimeType']})",
+                names_correction={"file_id": "Pass a Google Doc; use gdrive_write_file for other files."},
+                suggested_tool_calls=[],
+            ).to_envelope()
+        if dry_run:
+            return {
+                "dry_run": True,
+                "would_append_to": file_info["name"],
+                "file_id": file_info["id"],
+                "chars": len(text),
+            }
+
+        google_drive.append_doc_text(file_info["id"], text, account)
+        return {
+            "status": "ok",
+            "message": f"Appended {len(text)} characters to '{file_info['name']}'",
+            "file_id": file_info["id"],
+            "name": file_info["name"],
+            "webViewLink": file_info.get("webViewLink", ""),
+        }
+    except Exception as e:
+        return _exception_envelope(e)
+
+
+@mcp.tool()
 def gdrive_copy(
     file_name: str | None = None,
     new_name: str | None = None,

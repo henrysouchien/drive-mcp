@@ -18,6 +18,7 @@ from . import google_accounts
 SCOPES = [
     'https://www.googleapis.com/auth/drive',
 ]
+DOCS_SCOPE = 'https://www.googleapis.com/auth/documents'
 
 # Google Workspace MIME types that need export
 GOOGLE_DOC_MIME = 'application/vnd.google-apps.document'
@@ -46,6 +47,15 @@ def authenticate(account: str | None = None):
     """Return a Drive service for an account email (default account when omitted)."""
     creds = google_accounts.credentials(account, SCOPES)
     return build('drive', 'v3', credentials=creds)
+
+
+def append_doc_text(file_id: str, text: str, account: str | None = None) -> None:
+    """Append plain text to the end of a Google Doc's body."""
+    creds = google_accounts.credentials(account, [DOCS_SCOPE])
+    build('docs', 'v1', credentials=creds).documents().batchUpdate(
+        documentId=file_id,
+        body={'requests': [{'insertText': {'endOfSegmentLocation': {}, 'text': text}}]},
+    ).execute()
 
 
 def rename_file(service, file_id: str, new_name: str) -> dict:
