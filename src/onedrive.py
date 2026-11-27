@@ -4,21 +4,23 @@ Extracted from drive_indexer.ipynb
 Uses Microsoft Graph API with device flow authentication.
 """
 
-import io
 import json
 import msal
 import requests
 from pathlib import Path
-from pypdf import PdfReader
-from docx import Document as DocxDocument
-from openpyxl import load_workbook
-from pptx import Presentation
+
+from .file_text import EXTRACTORS, UnsupportedFileType
 
 # Text-based file extensions we can read directly
 TEXT_EXTENSIONS = ['.txt', '.md', '.csv', '.json', '.xml', '.html', '.htm', '.py', '.js', '.ts', '.yaml', '.yml']
 
-# Office file extensions
-OFFICE_EXTENSIONS = ['.docx', '.xlsx', '.pptx']
+# Where the OneDrive desktop app keeps its synced copy on macOS.
+SYNC_ROOT = Path.home() / 'Library' / 'CloudStorage'
+
+
+class OneDriveSignedOut(Exception):
+    """OneDrive has no usable sign-in; only the user can renew it (device code)."""
+
 
 # Azure App Registration config
 CLIENT_ID = "c7b60d92-d23f-474b-9708-fb8890be59e3"
@@ -204,25 +206,46 @@ def authenticate(force_new: bool = False) -> str:
     return _access_token
 
 
+def signed_in_account() -> str | None:
+    """Username of the cached OneDrive sign-in, without a network call."""
+    accounts = _get_msal_app(_get_token_cache()).get_accounts()
+    return accounts[0].get("username") if accounts else None
+
+
+def is_signed_in() -> bool:
+    """True when a token is held or can be refreshed silently."""
+    return bool(_access_token or _try_silent_refresh())
+
+
+def synced_folders() -> list[Path]:
+    """OneDrive folders synced to this computer by the desktop app, if any."""
+    if not SYNC_ROOT.is_dir():
+        return []
+    return sorted(path for path in SYNC_ROOT.glob('OneDrive*') if path.is_dir())
+
+
 def _get_headers():
     """Get authorization headers. Never triggers interactive auth."""
     global _access_token
     if not _access_token and not _try_silent_refresh():
-        raise Exception("OneDrive not authenticated. Call onedrive_start_reauth() to connect.")
+        raise OneDriveSignedOut("OneDrive is not signed in.")
     return {"Authorization": f"Bearer {_access_token}"}
+
+
+def _authorized_get(url: str) -> requests.Response:
+    """GET with the OneDrive token, refreshing it once on a 401."""
+    response = requests.get(url, headers=_get_headers())
+    if response.status_code == 401:
+        if not _try_silent_refresh():
+            raise OneDriveSignedOut("The OneDrive sign-in has expired.")
+        response = requests.get(url, headers=_get_headers())
+    response.raise_for_status()
+    return response
 
 
 def _api_get(url: str) -> dict:
     """Make GET request to Graph API."""
-    response = requests.get(url, headers=_get_headers())
-    if response.status_code == 401:
-        if _try_silent_refresh():
-            response = requests.get(url, headers=_get_headers())
-            response.raise_for_status()
-            return response.json()
-        raise Exception("OneDrive token expired. Call onedrive_start_reauth() to renew.")
-    response.raise_for_status()
-    return response.json()
+    return _authorized_get(url).json()
 
 
 def list_root_items() -> list[dict]:
@@ -285,222 +308,43 @@ def get_file_by_path(file_path: str) -> dict:
 
 def _download_file_content(download_url: str) -> bytes:
     """Download file content from a download URL."""
-    response = requests.get(download_url, headers=_get_headers())
-    if response.status_code == 401:
-        if _try_silent_refresh():
-            response = requests.get(download_url, headers=_get_headers())
-            response.raise_for_status()
-            return response.content
-        raise Exception("OneDrive token expired. Call onedrive_start_reauth() to renew.")
-    response.raise_for_status()
-    return response.content
-
-
-def _extract_docx_text(content: bytes) -> str:
-    """Extract text from a .docx file."""
-    buffer = io.BytesIO(content)
-    doc = DocxDocument(buffer)
-    paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-    return '\n\n'.join(paragraphs)
-
-
-def _extract_xlsx_text(content: bytes) -> str:
-    """Extract text from a .xlsx file as CSV-like format."""
-    buffer = io.BytesIO(content)
-
-    # Try different modes if one fails
-    try:
-        wb = load_workbook(buffer, read_only=True, data_only=True)
-    except Exception:
-        buffer.seek(0)
-        try:
-            wb = load_workbook(buffer, data_only=True)
-        except Exception:
-            buffer.seek(0)
-            wb = load_workbook(buffer)
-
-    all_sheets = []
-    for sheet_name in wb.sheetnames:
-        sheet = wb[sheet_name]
-        rows = []
-        for row in sheet.iter_rows(values_only=True):
-            # Convert None to empty string and join with comma
-            row_str = ','.join(str(cell) if cell is not None else '' for cell in row)
-            if row_str.strip(','):  # Skip completely empty rows
-                rows.append(row_str)
-
-        if rows:
-            sheet_text = f"=== Sheet: {sheet_name} ===\n" + '\n'.join(rows)
-            all_sheets.append(sheet_text)
-
-    wb.close()
-    return '\n\n'.join(all_sheets) if all_sheets else "Spreadsheet is empty or could not be parsed."
-
-
-def _extract_pptx_text(content: bytes) -> str:
-    """Extract text from a .pptx file."""
-    buffer = io.BytesIO(content)
-    prs = Presentation(buffer)
-
-    slides_text = []
-    for i, slide in enumerate(prs.slides, 1):
-        slide_parts = [f"=== Slide {i} ==="]
-        for shape in slide.shapes:
-            if hasattr(shape, "text") and shape.text.strip():
-                slide_parts.append(shape.text)
-        if len(slide_parts) > 1:  # Has content beyond just the header
-            slides_text.append('\n'.join(slide_parts))
-
-    return '\n\n'.join(slides_text)
+    return _authorized_get(download_url).content
 
 
 def read_file_by_path(file_path: str, max_chars: int = 100000) -> str:
     """
     Read file content by path.
 
-    Supports:
-    - Text files (.txt, .md, .csv, .json, etc.)
-    - PDFs (.pdf)
-    - Word documents (.docx)
-    - Excel spreadsheets (.xlsx)
-    - PowerPoint presentations (.pptx)
+    Supports text files, PDFs and Office files (.docx, .xlsx, .pptx). A missing
+    path raises FileNotFoundError, a folder IsADirectoryError, any other type
+    UnsupportedFileType.
     """
     try:
-        # Get file metadata including download URL
         file_info = get_file_by_path(file_path)
+    except requests.exceptions.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code == 404:
+            raise FileNotFoundError(f"No OneDrive file at '{file_path}'.") from exc
+        raise
 
-        if 'folder' in file_info:
-            return f"Cannot read folder: {file_path}"
+    if 'folder' in file_info:
+        raise IsADirectoryError(f"'{file_path}' is a OneDrive folder; list it with onedrive_list_folder.")
 
-        file_name = file_info.get('name', file_path)
-        download_url = file_info.get('@microsoft.graph.downloadUrl')
+    file_name = file_info.get('name', file_path)
+    download_url = file_info.get('@microsoft.graph.downloadUrl')
+    if not download_url:
+        raise FileNotFoundError(f"OneDrive gives no download URL for '{file_path}'.")
 
-        if not download_url:
-            return f"No download URL available for: {file_path}"
+    ext = Path(file_name).suffix.lower()
+    extract = EXTRACTORS.get(ext.lstrip('.'))
+    is_text = ext in TEXT_EXTENSIONS or file_info.get('file', {}).get('mimeType', '').startswith('text/')
+    if not extract and not is_text:
+        raise UnsupportedFileType(file_name, ext or 'extension-less')
 
-        # Download the file content
-        content = _download_file_content(download_url)
-
-        # Determine file type by extension
-        ext = Path(file_name).suffix.lower()
-
-        # PDF → extract text
-        if ext == '.pdf':
-            buffer = io.BytesIO(content)
-            reader = PdfReader(buffer)
-            text_parts = []
-            for page in reader.pages:
-                page_text = page.extract_text()
-                if page_text:
-                    text_parts.append(page_text)
-            text = '\n'.join(text_parts)
-
-        # Word document → extract text
-        elif ext == '.docx':
-            text = _extract_docx_text(content)
-
-        # Excel spreadsheet → extract as CSV-like
-        elif ext == '.xlsx':
-            text = _extract_xlsx_text(content)
-
-        # PowerPoint → extract text
-        elif ext == '.pptx':
-            text = _extract_pptx_text(content)
-
-        # Text-based files → decode as UTF-8
-        elif ext in TEXT_EXTENSIONS or file_info.get('file', {}).get('mimeType', '').startswith('text/'):
-            text = content.decode('utf-8')
-
-        else:
-            return f"Cannot read file type: {ext} ({file_name})"
-
-        # Truncate if too long
-        if len(text) > max_chars:
-            text = text[:max_chars] + f"\n\n... [truncated, {len(text)} total chars]"
-
-        return text
-
-    except requests.exceptions.HTTPError as e:
-        if e.response.status_code == 404:
-            return f"File not found: {file_path}"
-        return f"Error reading file: {str(e)}"
-    except Exception as e:
-        return f"Error reading file: {str(e)}"
-
-
-def read_file_by_id(file_id: str, max_chars: int = 100000) -> str:
-    """
-    Read file content by ID.
-
-    Supports:
-    - Text files (.txt, .md, .csv, .json, etc.)
-    - PDFs (.pdf)
-    - Word documents (.docx)
-    - Excel spreadsheets (.xlsx)
-    - PowerPoint presentations (.pptx)
-    """
-    try:
-        # Get file metadata
-        url = f"https://graph.microsoft.com/v1.0/me/drive/items/{file_id}"
-        file_info = _api_get(url)
-
-        if 'folder' in file_info:
-            return f"Cannot read folder: {file_info.get('name', file_id)}"
-
-        file_name = file_info.get('name', '')
-        download_url = file_info.get('@microsoft.graph.downloadUrl')
-
-        if not download_url:
-            return f"No download URL available for: {file_name}"
-
-        # Download the file content
-        content = _download_file_content(download_url)
-
-        # Determine file type by extension
-        ext = Path(file_name).suffix.lower()
-
-        # PDF → extract text
-        if ext == '.pdf':
-            buffer = io.BytesIO(content)
-            reader = PdfReader(buffer)
-            text_parts = []
-            for page in reader.pages:
-                page_text = page.extract_text()
-                if page_text:
-                    text_parts.append(page_text)
-            text = '\n'.join(text_parts)
-
-        # Word document → extract text
-        elif ext == '.docx':
-            text = _extract_docx_text(content)
-
-        # Excel spreadsheet → extract as CSV-like
-        elif ext == '.xlsx':
-            text = _extract_xlsx_text(content)
-
-        # PowerPoint → extract text
-        elif ext == '.pptx':
-            text = _extract_pptx_text(content)
-
-        # Text-based files → decode as UTF-8
-        elif ext in TEXT_EXTENSIONS or file_info.get('file', {}).get('mimeType', '').startswith('text/'):
-            text = content.decode('utf-8')
-
-        else:
-            return f"Cannot read file type: {ext} ({file_name})"
-
-        # Truncate if too long
-        if len(text) > max_chars:
-            text = text[:max_chars] + f"\n\n... [truncated, {len(text)} total chars]"
-
-        return text
-
-    except requests.exceptions.HTTPError as e:
-        if e.response.status_code == 404:
-            return f"File not found: {file_id}"
-        return f"Error reading file: {str(e)}"
-    except Exception as e:
-        return f"Error reading file: {str(e)}"
+    content = _download_file_content(download_url)
+    text = extract(content) if extract else content.decode('utf-8')
+    if len(text) > max_chars:
+        text = text[:max_chars] + f"\n\n... [truncated, {len(text)} total chars]"
+    return text
 
 
 # Quick test when run directly

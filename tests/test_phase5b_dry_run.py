@@ -88,6 +88,7 @@ def test_gdrive_rename_dry_run_returns_preview_without_mutation():
         "to": "New Report",
         "current_id": "file-123",
         "current_parent": "Current Folder",
+        "account": "main@example.com",
     }
     resolve_file.assert_called_once_with(service, file_name="Old Report", file_id=None)
     parent_name.assert_called_once_with(service, file_info)
@@ -109,7 +110,11 @@ def test_gdrive_move_dry_run_returns_preview_without_mutation():
         patch.object(server.google_drive, "authenticate", return_value=service),
         patch.object(server.google_drive, "resolve_file", return_value=file_info) as resolve_file,
         patch.object(server.google_drive, "get_parent_folder_name", return_value="Source Folder") as parent_name,
-        patch.object(server.google_drive, "resolve_folder") as resolve_folder,
+        patch.object(
+            server.google_drive,
+            "resolve_folder",
+            return_value={"id": "folder-9", "name": "Archive", "mimeType": "application/vnd.google-apps.folder"},
+        ) as resolve_folder,
         patch.object(server.google_drive, "move_file") as move_file,
     ):
         result = server.gdrive_move("Planning Doc", "Archive", dry_run=True)
@@ -119,21 +124,23 @@ def test_gdrive_move_dry_run_returns_preview_without_mutation():
         "would_move": "Planning Doc",
         "from": "Source Folder",
         "to": "Archive",
+        "to_id": "folder-9",
         "current_id": "file-456",
+        "account": "main@example.com",
     }
     resolve_file.assert_called_once_with(service, file_name="Planning Doc", file_id=None)
     parent_name.assert_called_once_with(service, file_info)
-    resolve_folder.assert_not_called()
+    resolve_folder.assert_called_once_with(service, folder_name="Archive", folder_id=None)
     move_file.assert_not_called()
     service.files.assert_not_called()
 
 
-def test_gdrive_rename_not_found_returns_structured_error():
+def test_gdrive_rename_not_found_in_either_account_returns_structured_error():
     server = _server_module()
     service = Mock(name="service")
 
     with (
-        patch.object(server.google_drive, "authenticate", return_value=service),
+        patch.object(server.google_drive, "authenticate", return_value=service) as authenticate,
         patch.object(server.google_drive, "resolve_file", return_value=None) as resolve_file,
         patch.object(server.google_drive, "rename_file") as rename_file,
     ):
@@ -142,11 +149,16 @@ def test_gdrive_rename_not_found_returns_structured_error():
     assert result == {
         "status": "error",
         "error_class": "FileNotFound",
-        "message": "file not found: Missing Doc",
+        "message": (
+            "file not found: Missing Doc. Checked main@example.com and second@example.com."
+        ),
         "names_correction": {"file": "Run gdrive_search and use an exact returned name or ID."},
         "suggested_tool_calls": [{"name": "gdrive_search", "args": {"query": "Missing Doc"}}],
+        "account": "main@example.com",
     }
-    resolve_file.assert_called_once_with(service, file_name="Missing Doc", file_id=None)
+    authenticate.assert_any_call("second@example.com")
+    assert resolve_file.call_count == 2
+    resolve_file.assert_called_with(service, file_name="Missing Doc", file_id=None)
     rename_file.assert_not_called()
 
 
@@ -227,16 +239,18 @@ def test_gdrive_move_returns_restore_token_and_undo_restores_parents():
 def test_onedrive_error_returns_structured_envelope():
     server = _server_module()
 
-    with patch.object(server.onedrive, "list_root_items", side_effect=RuntimeError("OneDrive not authenticated")):
+    with (
+        patch.object(
+            server.onedrive, "list_root_items", side_effect=server.onedrive.OneDriveSignedOut("signed out")
+        ),
+        patch.object(server.onedrive, "synced_folders", return_value=[]),
+    ):
         result = server.onedrive_list_root()
 
-    assert result == {
-        "status": "error",
-        "error_class": "RuntimeError",
-        "message": "OneDrive not authenticated",
-        "names_correction": {},
-        "suggested_tool_calls": [{"name": "onedrive_start_reauth", "args": {}}],
-    }
+    assert result["status"] == "error"
+    assert result["error_class"] == "OneDriveSignedOut"
+    assert "only the user can sign it in again" in result["message"]
+    assert result["suggested_tool_calls"] == []
 
 
 def test_gdrive_create_folder_dry_run_returns_preview_without_mutation():
@@ -267,6 +281,7 @@ def test_gdrive_create_folder_dry_run_returns_preview_without_mutation():
         "already_exists": False,
         "existing_id": None,
         "exist_ok": False,
+        "account": "main@example.com",
     }
     resolve_folder.assert_called_once_with(
         service,
@@ -350,6 +365,7 @@ def test_gdrive_create_folder_exist_ok_reuses_existing_without_restore_token():
         "name": "Research",
         "parents": ["root"],
         "webViewLink": "https://drive.google.com/drive/folders/folder-existing",
+        "account": "main@example.com",
     }
     create_folder.assert_not_called()
 
@@ -508,6 +524,7 @@ def test_gdrive_copy_dry_run_and_create_doc_dry_run():
         "would_create_doc": "Brief",
         "parent_folder": "My Drive root",
         "content_chars": 2,
+        "account": "main@example.com",
     }
     create_doc.assert_not_called()
 
@@ -528,9 +545,9 @@ def test_gdrive_read_file_prefers_file_id():
     ):
         result = server.gdrive_read_file(file_id="file-9")
 
-    assert result == "body"
+    assert result == "Account: main@example.com\n\nFile: Report (ID file-9, text/plain)\n\nbody"
     resolve_file.assert_called_once_with(service, file_name=None, file_id="file-9")
-    read_content.assert_called_once_with(service, "file-9", "text/plain", 100000)
+    read_content.assert_called_once_with(service, "file-9", "text/plain", "Report")
 
 
 def test_gdrive_list_shared_drives_formats_ids():
@@ -571,3 +588,4 @@ def test_gdrive_undo_acts_on_the_account_that_made_the_change():
 
     assert undo["status"] == "ok"
     authenticate.assert_called_once_with("second@example.com")
+    assert undo["account"] == "second@example.com"

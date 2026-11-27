@@ -20,3 +20,6 @@ error_logs/
 
 # IDE / tools
 .claude/
+
+# Local agent-ergonomics audit workspace (holds live probe output; keep out of the public repo)
+agent_ergonomics_audit/
