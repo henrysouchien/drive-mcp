@@ -50,18 +50,27 @@ venv/bin/python -m pip install -e .
 ```
 
 ### Authentication
-- Google Drive credentials: place OAuth desktop client JSON at `drive_credentials.json`.
-- OneDrive credentials: defaults in `src/onedrive.py` use a public device-flow app registration.
-- Bootstrap auth once:
+Google sign-ins live outside the repository in `~/.config/google-accounts`
+(`GOOGLE_ACCOUNTS_DIR` relocates it), one token per account, shared with the
+other Google MCP servers on this machine:
+
+- `credentials.json`: OAuth desktop client JSON from Google Cloud Console.
+- `default`: email of the account used when a tool names none
+  (`GOOGLE_DEFAULT_ACCOUNT` overrides it for one process).
+- `<email>.json`: that account's token, written by the login command.
+
+Sign in each account once; the first one becomes the default:
 ```bash
-venv/bin/python -c "from src import google_drive; google_drive.authenticate()"
-venv/bin/python -c "from src import onedrive; onedrive.authenticate()"
+venv/bin/python -m src.google_accounts login you@example.com
+venv/bin/python -m src.google_accounts list
 ```
-- Additional Google accounts: create `accounts/<email>/`, optionally add that
-  account's own OAuth client as `accounts/<email>/credentials.json` (otherwise
-  `drive_credentials.json` is used), then bootstrap it:
+The server never opens a browser itself: a missing account or scope is
+reported with the login command to run.
+
+OneDrive uses a public device-flow app registration (defaults in
+`src/onedrive.py`); bootstrap it once:
 ```bash
-venv/bin/python -c "from src import google_drive; google_drive.authenticate('you@example.com')"
+venv/bin/python -c "from src import onedrive; onedrive.authenticate()"
 ```
 
 ### Claude Code Configuration

@@ -1,12 +1,9 @@
 import importlib
 import importlib.util
 import inspect
-from pathlib import Path
 import sys
 import types
 from unittest.mock import Mock, patch
-
-import pytest
 
 
 def _server_module():
@@ -21,21 +18,6 @@ def _server_module():
 def _registered_tool_fn(server, tool_name):
     tool = server.mcp._tool_manager._tools[tool_name]
     return getattr(tool, "fn", None) or getattr(tool, "func", None)
-
-
-def test_google_drive_credential_paths_can_be_overridden_by_env(monkeypatch):
-    monkeypatch.setenv("GOOGLE_CREDENTIALS_FILE", "/tmp/drive-credentials.json")
-    monkeypatch.setenv("GOOGLE_TOKEN_FILE", "/tmp/drive-token.pickle")
-    google_drive = importlib.import_module("src.google_drive")
-    google_drive = importlib.reload(google_drive)
-
-    try:
-        assert google_drive.CREDENTIALS_FILE == Path("/tmp/drive-credentials.json")
-        assert google_drive.TOKEN_FILE == Path("/tmp/drive-token.pickle")
-    finally:
-        monkeypatch.delenv("GOOGLE_CREDENTIALS_FILE", raising=False)
-        monkeypatch.delenv("GOOGLE_TOKEN_FILE", raising=False)
-        importlib.reload(google_drive)
 
 
 def test_phase5b_dry_run_params_are_in_tool_signatures():
@@ -567,22 +549,6 @@ def test_gdrive_list_shared_drives_formats_ids():
 
     assert "Team Drive" in result
     assert "ID: drive-1" in result
-
-
-def test_account_email_resolves_to_its_directory_or_the_default(tmp_path):
-    server = _server_module()
-    (tmp_path / "Second@Example.com").mkdir()
-
-    with (
-        patch.object(server.google_drive, "ACCOUNTS_DIR", tmp_path),
-        patch.object(server.google_drive, "_default_email", "main@example.com"),
-    ):
-        resolve = server.google_drive._resolve_account
-        assert resolve(None) is None
-        assert resolve("MAIN@example.com") is None
-        assert resolve("second@example.com") == "Second@Example.com"
-        with pytest.raises(ValueError, match="main@example.com, Second@Example.com"):
-            resolve("../token")
 
 
 def test_gdrive_undo_acts_on_the_account_that_made_the_change():
