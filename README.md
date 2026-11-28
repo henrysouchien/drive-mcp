@@ -75,8 +75,7 @@ then a few whose names hold most of the words, then files whose contents match
 A Google Sheets hit adds `Sheets: pass spreadsheet="<id>" to the gsheets_* tools`.
 When nothing matches, the reply searches the other account too and either gives
 the exact call that finds hits there or lists next steps (fewer words,
-`gdrive_list_folder`, and OneDrive: `onedrive_search` while it is signed in,
-otherwise its synced folder on this computer if there is one).
+`gdrive_list_folder`).
 
 ### Listing and reading
 

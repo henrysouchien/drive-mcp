@@ -67,9 +67,7 @@ mcp = StrictFastMCP(
         "Every result names its account, and an item that is in the other "
         "account is answered with the exact call to make. file_id and folder_id "
         "also accept a pasted Google Drive/Docs/Sheets URL. Read and edit "
-        "spreadsheet cells with the gsheets_* tools. The user's files are also "
-        "kept in OneDrive, a separate store: when looking for a file or its "
-        "latest version, search there too with onedrive_search."
+        "spreadsheet cells with the gsheets_* tools."
     ),
     synonyms=ARGUMENT_SYNONYMS,
     argument_descriptions={
@@ -478,38 +476,6 @@ def _empty_folder_reply(
     return reply
 
 
-def _onedrive_hint(query: str) -> str | None:
-    """Point at OneDrive only where it can answer: signed in, or its synced copy."""
-    try:
-        if onedrive.is_signed_in():
-            return (
-                "- Some files live in OneDrive, not Google Drive: "
-                f"{_format_call('onedrive_search', {'query': query})}."
-            )
-    except Exception:
-        pass
-    synced = onedrive.synced_folders()
-    if synced:
-        return (
-            "- Some files live in OneDrive, which is signed out (only the user can sign it "
-            f"in again); its synced copy on this computer is at {', '.join(str(p) for p in synced)}."
-        )
-    return None
-
-
-def _onedrive_match_note(query: str) -> str:
-    """Say when OneDrive, a separate store, also holds files matching a Drive search."""
-    try:
-        if not (onedrive.is_signed_in() and onedrive.search_files(query, 1)):
-            return ""
-    except Exception:
-        return ""
-    return (
-        "\n\nOneDrive also has files matching these words, and may hold a newer "
-        f"copy: call {_format_call('onedrive_search', {'query': query})}."
-    )
-
-
 def _empty_search_reply(query: str, max_results: int, account: str | None) -> str:
     """Name the accounts searched and the next call to make."""
     chosen = google_accounts.resolve(account)
@@ -533,7 +499,6 @@ def _empty_search_reply(query: str, max_results: int, account: str | None) -> st
                 f"{other} has {count} matching {noun}: call {_format_call('gdrive_search', args)}."
             )
         searched.append(other)
-    onedrive_hint = _onedrive_hint(query)
     return "\n".join(
         [
             f"No files found matching '{query}' in {' or '.join(searched)} "
@@ -542,7 +507,6 @@ def _empty_search_reply(query: str, max_results: int, account: str | None) -> st
             "Next steps:",
             "- Try fewer or different words; every word must match.",
             '- Browse folders with gdrive_list_folder (folder_id="root" is My Drive).',
-            *([onedrive_hint] if onedrive_hint else []),
         ]
     )
 
@@ -952,7 +916,7 @@ def gdrive_search(
             hint = _other_account_name_hint(query, max_results, account)
         return (
             f"Search results for '{query}' ({len(files)} files):\n\n"
-            f"{_format_file_lines(files)}{hint}{_onedrive_match_note(query)}"
+            f"{_format_file_lines(files)}{hint}"
         )
     except Exception as e:
         return _exception_envelope(e)

@@ -256,22 +256,6 @@ def test_search_with_a_full_name_match_does_not_probe_the_other_account():
     search_names.assert_not_called()
 
 
-def test_search_with_hits_says_when_onedrive_also_has_matches():
-    hits = [{"id": "D1", "name": "book", "mimeType": google_drive.GOOGLE_DOC_MIME, "match": "name"}]
-
-    def search(onedrive_hits):
-        with (
-            patch.object(server.google_drive, "authenticate"),
-            patch.object(server.google_drive, "search_files", return_value=hits),
-            patch.object(server.onedrive, "is_signed_in", return_value=True),
-            patch.object(server.onedrive, "search_files", return_value=onedrive_hits),
-        ):
-            return server.gdrive_search("book")
-
-    assert search([{"name": "book v2"}]).endswith('call onedrive_search(query="book").')
-    assert "onedrive_search" not in search([])
-
-
 def test_search_hits_say_how_they_matched_and_how_to_open_a_sheet():
     hits = [
         {"id": "S1", "name": "Course tracker", "mimeType": SHEET, "match": "name"},
@@ -324,14 +308,12 @@ def test_empty_search_in_both_accounts_lists_next_steps():
     with (
         patch.object(server.google_drive, "authenticate", side_effect=authenticate),
         patch.object(server.google_drive, "search_files", return_value=[]),
-        patch.object(server.onedrive, "is_signed_in", return_value=True),
     ):
         result = server.gdrive_search("manuscript")
 
     assert f"in {MAIN} or {OTHER}" in result
     assert "fewer or different words" in result
     assert "gdrive_list_folder" in result
-    assert 'onedrive_search(query="manuscript")' in result
 
 
 def test_empty_named_folder_points_to_the_other_accounts_full_one():

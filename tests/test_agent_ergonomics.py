@@ -454,25 +454,6 @@ def test_onedrive_complete_reauth_without_a_flow_points_at_starting_one(tmp_path
     assert result["suggested_tool_calls"] == [{"name": "onedrive_start_reauth", "args": {}}]
 
 
-def test_empty_search_mentions_onedrive_only_where_it_can_help():
-    _, authenticate = _per_account_services()
-    synced = Path("/Users/someone/Library/CloudStorage/OneDrive-Acme")
-
-    def search(signed_in, folders):
-        with (
-            patch.object(server.google_drive, "authenticate", side_effect=authenticate),
-            patch.object(server.google_drive, "search_files", return_value=[]),
-            patch.object(server.onedrive, "is_signed_in", return_value=signed_in),
-            patch.object(server.onedrive, "synced_folders", return_value=folders),
-        ):
-            return server.gdrive_search("manuscript")
-
-    assert 'onedrive_search(query="manuscript")' in search(True, [])
-    signed_out_synced = search(False, [synced])
-    assert "onedrive_search" not in signed_out_synced and str(synced) in signed_out_synced
-    assert "OneDrive" not in search(False, [])
-
-
 def test_onedrive_path_copied_from_a_web_link_is_retried_without_documents():
     import requests
 
