@@ -59,9 +59,8 @@ _FOLDER_ID_HELP = "Folder ID from gdrive_search or gdrive_list_folder, or a past
 mcp = StrictFastMCP(
     "drive-mcp",
     instructions=(
-        "Google Drive and Docs for every signed-in Google account. Use these "
-        "gdrive_* tools when a task needs the user's Drive files; other Drive "
-        "connectors may reach only one account. "
+        "Google Drive and Docs tools. Call them only when the user's request is "
+        "about Google Drive. "
         + google_drive.google_accounts.describe_accounts()
         + " Pass `account` (an email) to pick one; the default is used otherwise. "
         "Every result names its account, and an item that is in the other "
