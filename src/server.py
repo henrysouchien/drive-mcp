@@ -8,6 +8,7 @@ import contextvars
 import functools
 import inspect
 import json
+import os
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -2197,7 +2198,34 @@ def onedrive_complete_reauth() -> str | dict:
 # MAIN ENTRY POINT
 # =============================================================================
 
+_PROVIDERS = ("gdrive", "onedrive")
+
+
+def apply_provider_filter() -> None:
+    """Keep only the tool families named in DRIVE_MCP_PROVIDERS.
+
+    A comma-separated subset of "gdrive,onedrive"; unset keeps both. A host
+    that wants OneDrive alone sets DRIVE_MCP_PROVIDERS=onedrive.
+    """
+    raw = os.environ.get("DRIVE_MCP_PROVIDERS", "").strip()
+    if not raw:
+        return
+    wanted = {part.strip() for part in raw.split(",") if part.strip()}
+    unknown = wanted - set(_PROVIDERS)
+    if unknown:
+        raise SystemExit(
+            f"DRIVE_MCP_PROVIDERS: unknown provider(s) {sorted(unknown)}; "
+            f"use a comma-separated subset of {', '.join(_PROVIDERS)}"
+        )
+    for tool in list(mcp._tool_manager.list_tools()):
+        if tool.name.split("_", 1)[0] not in wanted:
+            mcp.remove_tool(tool.name)
+    if "gdrive" not in wanted:
+        mcp._mcp_server.instructions = "OneDrive tools: list, search and read files."
+
+
 def main():
+    apply_provider_filter()
     mcp.run()
 
 
