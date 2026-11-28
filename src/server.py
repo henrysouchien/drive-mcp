@@ -67,7 +67,9 @@ mcp = StrictFastMCP(
         "Every result names its account, and an item that is in the other "
         "account is answered with the exact call to make. file_id and folder_id "
         "also accept a pasted Google Drive/Docs/Sheets URL. Read and edit "
-        "spreadsheet cells with the gsheets_* tools."
+        "spreadsheet cells with the gsheets_* tools. The user's files are also "
+        "kept in OneDrive, a separate store: when looking for a file or its "
+        "latest version, search there too with onedrive_search."
     ),
     synonyms=ARGUMENT_SYNONYMS,
     argument_descriptions={
@@ -493,6 +495,19 @@ def _onedrive_hint(query: str) -> str | None:
             f"in again); its synced copy on this computer is at {', '.join(str(p) for p in synced)}."
         )
     return None
+
+
+def _onedrive_match_note(query: str) -> str:
+    """Say when OneDrive, a separate store, also holds files matching a Drive search."""
+    try:
+        if not (onedrive.is_signed_in() and onedrive.search_files(query, 1)):
+            return ""
+    except Exception:
+        return ""
+    return (
+        "\n\nOneDrive also has files matching these words, and may hold a newer "
+        f"copy: call {_format_call('onedrive_search', {'query': query})}."
+    )
 
 
 def _empty_search_reply(query: str, max_results: int, account: str | None) -> str:
@@ -937,7 +952,7 @@ def gdrive_search(
             hint = _other_account_name_hint(query, max_results, account)
         return (
             f"Search results for '{query}' ({len(files)} files):\n\n"
-            f"{_format_file_lines(files)}{hint}"
+            f"{_format_file_lines(files)}{hint}{_onedrive_match_note(query)}"
         )
     except Exception as e:
         return _exception_envelope(e)

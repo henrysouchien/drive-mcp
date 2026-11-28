@@ -49,3 +49,11 @@ def fake_google_accounts(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(google_accounts, "_cache", {})
     monkeypatch.delenv("GOOGLE_DEFAULT_ACCOUNT", raising=False)
     return store
+
+
+@pytest.fixture(autouse=True)
+def onedrive_signed_out(monkeypatch):
+    """No test reaches the real OneDrive sign-in unless it says so."""
+    from src import onedrive
+
+    monkeypatch.setattr(onedrive, "is_signed_in", lambda: False)

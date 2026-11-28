@@ -254,12 +254,30 @@ def list_root_items() -> list[dict]:
     return data.get("value", [])
 
 
+def _get_by_path(path: str, suffix: str = "") -> dict:
+    """GET an item by its path from the drive root.
+
+    OneDrive web links show the root as `Documents/`, so callers copy that into
+    the path; when such a path is not found it is retried without the prefix.
+    """
+    path = path.strip("/")
+
+    def get(candidate: str) -> dict:
+        encoded = candidate.replace(" ", "%20")
+        return _api_get(f"https://graph.microsoft.com/v1.0/me/drive/root:/{encoded}{suffix}")
+
+    try:
+        return get(path)
+    except requests.exceptions.HTTPError as exc:
+        not_found = exc.response is not None and exc.response.status_code == 404
+        if not_found and path.lower().startswith("documents/"):
+            return get(path[len("documents/"):])
+        raise
+
+
 def list_folder_by_path(folder_path: str) -> list[dict]:
-    """List items in a folder by path (e.g., 'Documents/Projects')."""
-    encoded_path = folder_path.replace(" ", "%20")
-    url = f"https://graph.microsoft.com/v1.0/me/drive/root:/{encoded_path}:/children"
-    data = _api_get(url)
-    return data.get("value", [])
+    """List items in a folder by path (e.g., 'Projects/Reports')."""
+    return _get_by_path(folder_path, ":/children").get("value", [])
 
 
 def list_folder_by_id(folder_id: str) -> list[dict]:
@@ -301,9 +319,7 @@ def search_files(query: str, max_results: int = 20) -> list[dict]:
 
 def get_file_by_path(file_path: str) -> dict:
     """Get file metadata by path."""
-    encoded_path = file_path.replace(" ", "%20")
-    url = f"https://graph.microsoft.com/v1.0/me/drive/root:/{encoded_path}"
-    return _api_get(url)
+    return _get_by_path(file_path)
 
 
 def _download_file_content(download_url: str) -> bytes:

@@ -471,3 +471,21 @@ def test_empty_search_mentions_onedrive_only_where_it_can_help():
     signed_out_synced = search(False, [synced])
     assert "onedrive_search" not in signed_out_synced and str(synced) in signed_out_synced
     assert "OneDrive" not in search(False, [])
+
+
+def test_onedrive_path_copied_from_a_web_link_is_retried_without_documents():
+    import requests
+
+    asked = []
+
+    def api_get(url):
+        asked.append(url)
+        if "/root:/Documents/" in url:
+            raise requests.exceptions.HTTPError(response=Mock(status_code=404))
+        return {"value": [{"name": "chapters"}]}
+
+    with patch.object(onedrive, "_api_get", side_effect=api_get):
+        items = onedrive.list_folder_by_path("Documents/My Book/v2")
+
+    assert items == [{"name": "chapters"}]
+    assert asked[-1].endswith("/root:/My%20Book/v2:/children")
