@@ -59,14 +59,12 @@ _FOLDER_ID_HELP = "Folder ID from gdrive_search or gdrive_list_folder, or a past
 mcp = StrictFastMCP(
     "drive-mcp",
     instructions=(
-        "Google Drive and Docs tools. Call them only when the user's request is "
-        "about Google Drive. "
+        "Google Drive and Docs tools. "
         + google_drive.google_accounts.describe_accounts()
-        + " Pass `account` (an email) to pick one; the default is used otherwise. "
-        "Every result names its account, and an item that is in the other "
-        "account is answered with the exact call to make. file_id and folder_id "
-        "also accept a pasted Google Drive/Docs/Sheets URL. Read and edit "
-        "spreadsheet cells with the gsheets_* tools."
+        + " Each tool takes an optional `account` email; the default account is "
+        "used otherwise. Every result names its account, and an item that is in "
+        "the other account is answered with the exact call to make. file_id and "
+        "folder_id also accept a pasted Google Drive/Docs/Sheets URL."
     ),
     synonyms=ARGUMENT_SYNONYMS,
     argument_descriptions={
