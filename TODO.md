@@ -32,3 +32,14 @@ the Drive adapter. The repository test bootstrap also now pins this repo's
 generic `src` package, preventing shared development environments from silently
 importing another MCP repository's `src.server`. Full suite: 11 passed; Ruff
 passes for the affected files (2026-07-15).
+
+## A running server never picks up a Google re-login (filed 2026-11-29)
+
+From the cross-repo implicit state machine audit run from `ai-excel-addin`
+(`docs/qa/implicit-state-machine-audit-2026-11-29/sm-audit-satellites.md`, finding F2). Static audit; not reproduced.
+
+`src/google_accounts.py` caches credentials per process in `_cache` (`:47`, loaded at `:148-151`). The only invalidation, `_cache.pop` at `:197`, runs inside the login CLI process, so a server that is already running keeps its old credentials after a re-login and keeps answering "re-authorize" until it restarts.
+
+**Fix:** re-read the token file when its mtime changes or when refresh fails.
+
+**Scope:** the file is kept byte-identical in `drive-mcp`, `gmail-mcp` and `gcal-mcp` (`:14`); fix all three together, or move it to one shared module. `gsheets-mcp` has a separate implementation with the same defect (see its `TODO.md`).
